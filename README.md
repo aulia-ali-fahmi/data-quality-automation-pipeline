@@ -33,6 +33,10 @@ This automated pipeline eliminates manual data QA bottlenecks, catches schema an
 * **Clean Data Mart Storage:** Transforms valid transactional data into Parquet format (`analytics_ready_data.parquet`) and loads it into the production warehouse (`main_warehouse.duckdb`).
 * **Automated QA & Business Tripwires:** Executes hard assertions for structural integrity and soft warnings for potential fraudulent/high-volume transactions before loading to BI tables.
 
+## Specific Data Quality Check Example
+
+In `qa_test.py`, the **`null_check_query`** hard assertion enforces valid customer identity on the transformed Parquet dataset (`analytics_ready_data.parquet`) by checking `WHERE CustomerID IS NULL OR CustomerID = '' OR CustomerID = '0'` and aborting the pipeline (`assert null_count == 0`) if any match is found. This check is critical because `transform.py` only filters out SQL `NULL` values (`WHERE CustomerID IS NOT NULL`), meaning placeholder values like empty strings or `'0'` can slip through into the production `sales_dashboard` table and distort downstream BI metrics such as `total_unique_customers` in `reporter.py`. For example, the dummy row `InvoiceNo='536365', StockCode='85123A', Quantity=6, UnitPrice=2.55, CustomerID='0', Total_Price=15.30, source_file_name='sample_sales.csv'` passes `transform.py` but is immediately caught and blocked by `null_check_query`, isolating the input file into the `rejected/` quarantine folder via `pipeline.py`.
+
 ## Project Structure
 
 * `pipeline.py` — Main orchestrator managing execution flow, logging, and warehousing.
@@ -46,7 +50,7 @@ This automated pipeline eliminates manual data QA bottlenecks, catches schema an
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/aulia-ali-fahmi/data-quality-automation-pipeline.git
+   git clone https://github.com/xxxx/xxx.git
    cd data-quality-automation-pipeline
 2. Create and activate a virtual environment:
     * Windows:
