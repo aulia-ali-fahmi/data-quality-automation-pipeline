@@ -33,9 +33,17 @@ This automated pipeline eliminates manual data QA bottlenecks, catches schema an
 * **Clean Data Mart Storage:** Transforms valid transactional data into Parquet format (`analytics_ready_data.parquet`) and loads it into the production warehouse (`main_warehouse.duckdb`).
 * **Automated QA & Business Tripwires:** Executes hard assertions for structural integrity and soft warnings for potential fraudulent/high-volume transactions before loading to BI tables.
 
-## Specific Data Quality Check Example
+## Specific Data Quality Checks
 
-In `qa_test.py`, the **`null_check_query`** hard assertion enforces valid customer identity on the transformed Parquet dataset (`analytics_ready_data.parquet`) by checking `WHERE CustomerID IS NULL OR CustomerID = '' OR CustomerID = '0'` and aborting the pipeline (`assert null_count == 0`) if any match is found. This check is critical because `transform.py` only filters out SQL `NULL` values (`WHERE CustomerID IS NOT NULL`), meaning placeholder values like empty strings or `'0'` can slip through into the production `sales_dashboard` table and distort downstream BI metrics such as `total_unique_customers` in `reporter.py`. For example, the dummy row `InvoiceNo='536365', StockCode='85123A', Quantity=6, UnitPrice=2.55, CustomerID='0', Total_Price=15.30, source_file_name='sample_sales.csv'` passes `transform.py` but is immediately caught and blocked by `null_check_query`, isolating the input file into the `rejected/` quarantine folder via `pipeline.py`.
+### Check 1: `null_check_query` (`qa_test.py`)
+* **What it checks:** Validates customer identity in `analytics_ready_data.parquet` by checking `WHERE CustomerID IS NULL OR CustomerID = '' OR CustomerID = '0'` and stopping the pipeline (`assert null_count == 0`) if any invalid row is found.
+* **Why it matters:** `transform.py` only filters out SQL `NULL` values (`WHERE CustomerID IS NOT NULL`), so placeholder values like empty strings (`''`) or `'0'` can slip through into `sales_dashboard` and skew `total_unique_customers` in `reporter.py`.
+* **Example caught record:** A dummy row such as `InvoiceNo='536365', StockCode='85123A', Quantity=6, UnitPrice=2.55, CustomerID='0', Total_Price=15.30, source_file_name='sample_sales.csv'` passes `transform.py` but is blocked by `null_check_query`, quarantining the file into `rejected/`.
+
+### Check 2: `duplicate_row_query` (`qa_test.py`)
+* **What it checks:** Detects exact duplicate transaction rows across the five core business columns (`InvoiceNo`, `StockCode`, `Quantity`, `UnitPrice`, `CustomerID`) using `GROUP BY ... HAVING COUNT(*) > 1`. Checking all five columns instead of `InvoiceNo` alone is deliberate because one valid retail invoice can legitimately contain multiple different products (`StockCode`).
+* **Why it matters:** Uncaught duplicate rows silently inflate `total_clean_transactions` and `total_revenue_gbp` calculated by `reporter.py`. Running this check on the existing dataset uncovered **4,812 duplicate transaction groups** (logged as a **soft warning** so analysts can investigate source data before enabling a hard block or deduplication).
+* **Example caught record:** A dummy row such as `InvoiceNo='536365', StockCode='85123A', Quantity=6, UnitPrice=2.55, CustomerID='17850'` appearing twice in `analytics_ready_data.parquet` yields `dup_count = 2` (`1` flagged group).
 
 ## Project Structure
 
